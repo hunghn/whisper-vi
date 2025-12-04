@@ -1,0 +1,196 @@
+# Configuration file for Whisper Vietnamese Training
+# Follows Whisper paper: "Robust Speech Recognition via Large-Scale Weak Supervision" (Radford et al., 2022)
+# arXiv: 2212.04356v1
+
+# Project settings
+project:
+  name: "whisper-vietnamese"
+  experiment_name: "vi-finetune"
+  version: "1.0.0"
+
+# Model settings - following Whisper paper specifications
+model:
+  name: "small"  # Upgraded from tiny for better Vietnamese performance
+  
+  # Model size configurations - Paper Table 19: model-specific learning rates
+  sizes:
+    tiny:
+      model_name: "openai/whisper-tiny"
+      learning_rate: 1.5e-3  # Paper Table 19
+      min_memory_gb: 4
+      max_memory_gb: 8
+    base:
+      model_name: "openai/whisper-base"
+      learning_rate: 1.0e-3  # Paper Table 19
+      min_memory_gb: 6
+      max_memory_gb: 10
+    small:
+      model_name: "openai/whisper-small"
+      learning_rate: 1.86e-5 # 5.23e-05  # native (5.0e-4  # Paper Table 19)
+      min_memory_gb: 8 
+      max_memory_gb: 12
+    medium:
+      model_name: "openai/whisper-medium"
+      learning_rate: 2.5e-4  # Paper Table 19
+      min_memory_gb: 12
+      max_memory_gb: 20
+    large:
+      model_name: "openai/whisper-large"
+      learning_rate: 1.75e-4  # Paper Table 19
+      min_memory_gb: 20
+      max_memory_gb: 40
+
+# Data settings
+data:
+  dataset_name: "vivos+fosd+vinai"  # vivos, fosd, vinai, common_voice, viet_bud500, all
+  raw_data_dir: "data/raw"
+  processed_data_dir: "data/processed"
+  cache_dir: "data/cache"
+
+  # Audio processing - following Whisper paper specs
+  target_sampling_rate: 16000
+  max_audio_duration: 30.0  # Paper uses 30-second segments
+
+  # Text processing - minimal normalization per Whisper paper
+  normalize_text: true   # Enable normalization to align eval/text processing
+  lowercase: true        # Case-insensitive transcripts for lower WER
+  remove_punctuation: true  # Remove punctuation to match typical WER eval
+
+  # Dataset creation - reduced batch size for memory safety
+
+  # SpecAugment configuration - following Whisper Large V2 paper
+  specaugment:
+    enabled: true
+    freq_mask_param: 30        # Maximum frequency mask size (F parameter)
+    time_mask_param: 40        # Maximum time mask size (T parameter)
+    num_freq_masks: 2          # Number of frequency masks (mF parameter)
+    num_time_masks: 2          # Number of time masks (mT parameter)
+
+  # BPE Dropout configuration - following Whisper Large V2 paper
+  bpe_dropout:
+    enabled: true
+    rate: 0.1                  # BPE dropout rate (0.1 = 10% chance)
+
+# Training settings - following Whisper paper (Appendix F)
+training:
+  # Optimization - paper uses AdamW with these settings
+  learning_rate: 1.86e-5  # For small model (Table 19 in paper)
+  weight_decay: 0.1      # Paper uses 0.1 weight decay
+  max_grad_norm: 1.0     # Paper uses gradient norm clipping
+  mixed_precision: true   # Enable mixed precision training
+  eval_every_n_epochs: 2  # Evaluate every epoch for small dataset monitoring
+
+  # Learning rate scheduler configuration - dynamic LR for better convergence
+  lr_scheduler:
+    # Toggle dynamic LR (scheduler + warmup). When false, LR stays constant at training.learning_rate
+    enabled: true
+    type: "cosine_with_restarts"  # Options: cosine, cosine_with_restarts, reduce_on_plateau, linear, constant
+    # Cosine annealing parameters
+    T_max: 30              # Number of epochs for cosine cycle (matches adjusted num_train_epochs)
+    eta_min: 5.0e-6        # Minimum LR (1% of initial, for final convergence)
+    T_mult: 1              # Cosine restart multiplier (only for cosine_with_restarts)
+    # ReduceLROnPlateau parameters (only used if type is reduce_on_plateau)
+    factor: 0.5            # Factor to reduce LR by
+    plateau_patience: 3    # Number of epochs with no improvement before reducing LR
+    cooldown: 1            # Epochs to wait after LR reduction before resuming monitoring
+    min_lr: 1.0e-6         # Absolute minimum learning rate
+
+  # Anchor the learning rate around the best WER value observed during training
+  # When enabled, after a new best WER is found, the LR is frozen to best_lr * keep_factor
+  # to encourage convergence around that region. If disabled, normal scheduling continues.
+  lr_anchor:
+    enabled: false         # Disable LR anchoring to allow scheduler to adapt
+    keep_factor: 0.9       # (ignored when disabled)
+    min_epoch: 5           # Do not anchor before this epoch
+    freeze_after_best: false  # Let scheduler continue reducing LR
+
+  # Batch settings - Optimized for small dataset and GPU memory
+  # Reduced from paper's 256 since VIVOS is much smaller than 680k hours
+  per_device_train_batch_size: 4    # Balanced for 8-12GB GPU memory
+  gradient_accumulation_steps: 8    # Set to 1 for fastest training (no accumulation)
+                                     # Increase only if GPU memory is limited (e.g., 2, 4, 8)
+                                     # Effective batch size = per_device_batch_size * gradient_accumulation_steps
+
+  # Schedule - adapted for small dataset (15 hours vs 680k hours in paper)
+  # Dynamic epochs based on dataset size (VIVOS = 15 hours -> 15 epochs)
+  num_train_epochs: 30   # Reduced from 20 for faster convergence on small dataset
+  max_steps: 20000        # Target ~20k updates for small dataset
+  warmup_steps: 1         # Disable warmup when using ReduceLROnPlateau
+
+  # Dynamic convergence detection
+  convergence_detection:
+    enabled: true
+    min_grad_norm: 1.0e-5       # Stop if gradient norm falls below this threshold
+    grad_norm_window: 10        # Number of steps to average gradient norm over
+    check_every_n_steps: 100    # Check convergence every N steps
+
+  # Evaluation and saving - frequent evaluation for small dataset monitoring
+  save_steps: 1000   # Save every 1000 steps
+  save_total_limit: 5  # Keep more checkpoints for small dataset experimentation
+
+  # Early stopping configuration - optimized for small dataset training with dynamic patience
+  early_stopping:
+    enabled: true
+    patience: 8
+    min_delta: 0.0005
+    metric: "wer"
+    restore_best_weights: true
+    dynamic_patience:
+      enabled: true
+      base_patience: 5
+      hours_threshold: 20
+      large_patience: 12
+  
+  # Logging and visualization
+  logging_steps: 200
+  track_metrics: true           # Track metrics during training (loss, WER, CER, LR, etc.)
+  generate_plots: true          # Automatically generate plots after training
+  
+  # Hardware - TODO: Adjust based on your GPU memory capacity
+  # Current settings for 24GB VRAM (RTX 4090/A6000). For other GPUs:
+  # - 8-12GB: reduce batch_size to 4, increase gradient_accumulation_steps to 16
+  # - 16GB: current settings should work
+  # - 32GB+: increase batch_size to 12-16, reduce gradient_accumulation_steps
+  fp16: true
+  dataloader_num_workers: 2  # Number of worker processes for data loading
+  gradient_checkpointing: true
+  
+  # Optimizer - paper uses AdamW with specific settings
+  adam_beta1: 0.9        # Paper β1 = 0.9
+  adam_beta2: 0.98       # Paper β2 = 0.98
+  adam_epsilon: 0.000001 # Paper ε = 10^-6 (1e-6)
+  
+  # Generation (for evaluation) - disabled during training
+  generation_num_beams: 5
+
+# Output settings
+output:
+  models_dir: "outputs/models"
+  logs_dir: "outputs/logs"
+  checkpoints_dir: "outputs/checkpoints"
+  results_dir: "outputs/results"
+
+# Environment
+env:
+  # These can be overridden by environment variables
+  kaggle_username: null
+  kaggle_key: null
+  huggingface_token: null  # HuggingFace API token for private datasets
+  cuda_visible_devices: null
+
+# Evaluation configuration for trainer's native evaluation loop
+evaluation:
+  max_new_tokens: 300
+  length_log_every: 50
+  compute_loss: false
+  max_eval_batches: 0
+  
+  # Temperature fallback for difficult audio (Whisper paper Section 2.3)
+  # Tries multiple temperatures [0.0, 0.2, 0.4, 0.6, 0.8, 1.0] until valid output
+  temperature_fallback:
+    enabled: true                              # Enable temperature fallback during evaluation
+    temperatures: [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]  # Temperature sequence from paper
+    compression_ratio_threshold: 3.0         # Reject if ratio > 3.0 (repetition/gibberish)
+    logprob_threshold: -1.5                    # Reject if avg_logprob < -1.0 (low confidence)
+    min_tokens: 1                              # Minimum content tokens (excluding special tokens)
+                                               # Set to 1 to allow short Vietnamese utterances

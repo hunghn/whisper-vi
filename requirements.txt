@@ -1,0 +1,61 @@
+# Core ML Framework - Pure PyTorch
+torch>=2.0.0
+torchaudio>=2.0.0
+
+# OpenAI Whisper - Native implementation (primary dependency)
+openai-whisper>=20231117
+
+# Audio Processing
+librosa>=0.10.0
+soundfile>=0.12.0
+jiwer>=3.0.0  # Word Error Rate calculation
+
+# Data Download and Management
+kaggle>=1.6.0
+kagglehub>=0.2.0
+gdown>=4.7.0
+wget>=3.2
+pandas>=1.5.0
+datasets>=4.0.0  # HuggingFace datasets for VinAI dataset support
+
+# Training and Monitoring
+tensorboard>=2.13.0
+tqdm>=4.65.0  # Progress bars
+
+# Demo Interface
+gradio>=3.40.0
+
+# Utilities
+numpy>=1.24.0
+scipy>=1.10.0
+matplotlib>=3.7.0
+seaborn>=0.12.0
+
+# Configuration and Environment
+python-dotenv>=1.0.0
+pyyaml>=6.0
+omegaconf>=2.3.0
+
+# Optional: Jupyter support for local notebooks
+jupyter>=1.0.0
+ipython>=8.0.0
+ipywidgets>=8.0.0
+
+# Development tools
+black>=23.0.0
+flake8>=6.0.0
+pytest>=7.0.0
+pytest-cov>=4.0.0
+
+# CUDA support (uncomment if you have CUDA-compatible GPU)
+# torch[cuda]>=2.0.0
+# torchaudio[cuda]>=2.0.0
+
+# ===================================
+# REMOVED DEPENDENCIES (Native Whisper Implementation)
+# ===================================
+# transformers==4.35.2  # No longer needed - using native Whisper
+# datasets>=2.14.0      # No longer needed - using native Python data structures
+# accelerate==0.20.3    # No longer needed - using pure PyTorch training
+# evaluate>=0.4.0       # No longer needed - using native WER calculation
+torchcodec>=0.7.0     # Audio decoding support
